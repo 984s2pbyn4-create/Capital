@@ -63,7 +63,7 @@ let a=Object.values(hist).slice(-90),min=Math.min(...a),max=Math.max(...a),point
 return a.length<2?'<p style="color:#b4ddd9">График появится после второго дня учёта</p>':'<svg viewBox="0 0 500 96" preserveAspectRatio="none"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#6defc4" stop-opacity=".42"/><stop offset="1" stop-color="#6defc4" stop-opacity="0"/></linearGradient></defs><polygon points="0,96 '+points+' 500,96" fill="url(#g)"/><polyline points="'+points+'" stroke="#83ffda" stroke-width="3" vector-effect="non-scaling-stroke" fill="none"/></svg>'}
 let R,plans,monthly,avg,inc,exp
 let period='',group='Покупки',bankKey='',bankSearch=''
-const bankGroups=['Покупки','Доход','Семья','Ипотека','Инвестиции','Между счетами','Свои без пары','Проверить']
+const bankGroups=['Покупки','Доход','Семья','Ипотека','Инвестиции','Между счетами','Свои без пары','Проверить','Разовые']
 function bankSum(a,g,sign=0){return sum(a.filter(t=>t.g===g&&(!sign||sign*t.v>0)),t=>t.v)}
 function budget(){
 let all=D.bank||[],a=all.filter(t=>t.d.startsWith(period)),b=(g,s)=>bankSum(a,g,s),fam='Семья',spend=-b('Покупки')-b('Ипотека')
@@ -71,6 +71,7 @@ let months=[...new Set(all.map(t=>t.d.slice(0,7)))].sort()
 let choice='<select aria-label="Период" onchange="period=this.value;bankKey=bankSearch=\'\';render()"><option value="">Весь период</option>'+months.map(m=>'<option value="'+E(m)+'" '+(period===m?'selected':'')+'>'+monthName(m)+' '+E(m.slice(0,4))+'</option>').join('')+'</select>'
 return card('Банковские выписки · '+E(D.bankPeriod),'<div class="flex">'+choice+btn('Выгрузить CSV','bankCSV()')+'</div><p>Здесь только выписки. Остатки уже есть в кошельке. Изменение категории не меняет баланс.</p>','wide')+
 card('Личный бюджет',row('Поступления с понятным источником',rub(b('Доход')))+row('Покупки за вычетом возвратов',rub(-b('Покупки')),'Возвраты '+rub(b('Покупки',1)))+row('Платежи по ипотеке',rub(-b('Ипотека')))+row('Расходы по выпискам',rub(spend),'Без инвестиций, переводов и спорных операций'))+
+card('Разовые операции',row('Поступило',rub(b('Разовые',1)))+row('Потрачено',rub(-b('Разовые',-1)))+row('Разница',rub(b('Разовые')),'Отдельно от обычного бюджета')+btn('Показать операции',"bankGroup(8)",'link'))+
 card('Семейные переводы',row('Супруге',rub(-b(fam,-1)))+row('От супруги',rub(b(fam,1)))+row('Разница',rub(-b(fam)),'Часть могла остаться у супруги. Её покупки здесь не учтены.')+btn('Показать переводы',"bankGroup(2)",'link'))+
 card('Категории · '+a.length+' записей','<div class="tools">'+bankGroups.map((g,i)=>btn(E(g),'bankGroup('+i+')',g===group?'primary':'')).join('')+'</div><div id="bankLines"></div>','wide')+
 card('По месяцам',months.map(m=>{let l=all.filter(t=>t.d.startsWith(m)),s=g=>bankSum(l,g);return row(btn(monthName(m)+' '+E(m.slice(0,4)),"period='"+m+"';bankKey=bankSearch='';render();scrollTo(0,0)",'link'),rub(-s('Покупки')-s('Ипотека')),'Доходы '+rub(s('Доход'))+' · супруге минус поступления '+rub(-s('Семья')))}).join('')+'<p>Справа покупки с учётом возвратов и ипотека.</p>')+
