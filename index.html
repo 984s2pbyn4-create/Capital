@@ -79,6 +79,7 @@ if(page===8)$('view').insertAdjacentHTML('afterbegin',card('Нет полной 
 }
 if(page===4&&D.loanPlan?.length)$('view').insertAdjacentHTML('beforeend',mortgage())
 if(page===8&&D.brokerSummary?.end?.slice(0,4)===String(year))$('view').insertAdjacentHTML('afterbegin',brokerInfo())
+if(page===3&&D.past?.length)$('view').insertAdjacentHTML('beforeend',card('До начала учёта','<p>История из выписки. Операции уже отражены в начальных остатках. Суммы в рублях без повторного начисления.</p>'+D.past.map(z=>row(E(z.name),rub(z.amount),date(z.d)+' '+E(z.time)+' · '+E(z.note))).join(''),'wide'))
 if(page===7)simulate()
 }
 function cushion(){let m=R.reserve/D.budget,t=D.target||D.months*D.budget
@@ -173,7 +174,7 @@ function download(name,data){let a=document.createElement('a');a.href=URL.create
 function backup(){download('Capital-'+day()+'.json',JSON.stringify(D,null,2))}
 async function restore(input){try{
 let db=JSON.parse(await input.files[0].text())
-if(db.p.some(p=>p.unit&&(!curr.includes(p.unit)||!db.fx[p.unit]))||![db.rate,db.goal,db.goal2,db.months,db.budget,db.target].every(Number.isFinite)||db.t.some(t=>!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(t.d))||db.p.some(p=>!/^\d{4}-\d\d-\d\d$/.test(p.d)||![2,3,4,5].includes(p.k))||![1,2,3,4].includes(db.version)||db.loanPlan&&(!Array.isArray(db.loanPlan)||db.loanPlan.some(r=>!Array.isArray(r)||r.length!==5||typeof r[0]!=='string'||!r.slice(1).every(Number.isFinite)))||db.brokerSummary&&(typeof db.brokerSummary.start!=='string'||typeof db.brokerSummary.end!=='string'||!Array.isArray(db.brokerSummary.rows)||db.brokerSummary.rows.some(r=>!Array.isArray(r)))||!curr.includes(db.cur)||db.fx.RUB!==1||!db.fx[db.cur]||![db.a,db.t,db.s,db.p,db.tax,db.assets].every(Array.isArray)||!db.hist||db.p.some(p=>!db.s[p.s]||!Number.isInteger(p.s)||typeof p.d!=='string')||[...db.s,...db.a].some(x=>!curr.includes(x.cur)||!db.fx[x.cur])||!Number.isFinite(calc(db).total))throw Error()
+if(db.p.some(p=>p.unit&&(!curr.includes(p.unit)||!db.fx[p.unit]))||![db.rate,db.goal,db.goal2,db.months,db.budget,db.target].every(Number.isFinite)||db.t.some(t=>!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(t.d))||db.p.some(p=>!/^\d{4}-\d\d-\d\d$/.test(p.d)||![2,3,4,5].includes(p.k))||![1,2,3,4].includes(db.version)||db.past&&(!Array.isArray(db.past)||db.past.some(z=>typeof z.d!=='string'||!Number.isFinite(z.amount)))||db.loanPlan&&(!Array.isArray(db.loanPlan)||db.loanPlan.some(r=>!Array.isArray(r)||r.length!==5||typeof r[0]!=='string'||!r.slice(1).every(Number.isFinite)))||db.brokerSummary&&(typeof db.brokerSummary.start!=='string'||typeof db.brokerSummary.end!=='string'||!Array.isArray(db.brokerSummary.rows)||db.brokerSummary.rows.some(r=>!Array.isArray(r)))||!curr.includes(db.cur)||db.fx.RUB!==1||!db.fx[db.cur]||![db.a,db.t,db.s,db.p,db.tax,db.assets].every(Array.isArray)||!db.hist||db.p.some(p=>!db.s[p.s]||!Number.isInteger(p.s)||typeof p.d!=='string')||[...db.s,...db.a].some(x=>!curr.includes(x.cur)||!db.fx[x.cur])||!Number.isFinite(calc(db).total))throw Error()
 if(confirm('Заменить текущие записи данными из копии?')){D=db;go(0)}
 }catch{alert('Проверьте файл копии Capital')}}
 const head='Дата;Операция;Счёт;SECID;Количество;Цена;НКД;Комиссия;Налог;Курс;Категория;Куда'
