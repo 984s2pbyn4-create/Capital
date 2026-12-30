@@ -46,6 +46,7 @@ dialog form>.flex:last-child .primary{flex:1}
 #openNav{display:none}.menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:12px}.menu button{text-align:left}.menu svg{margin-right:9px}.menu .active{color:var(--accent)}section{scroll-margin-top:85px}
 @media(max-width:1000px){#openNav{display:block}nav{background:var(--bg)}nav strong{display:none}}
 @media(max-width:700px){nav{display:none}header{position:sticky;top:0;z-index:3;background:var(--bg);padding:7px 0}.tools{width:100%}header .tools button,header .tools select{font-size:13px;padding:8px}section{scroll-margin-top:125px}}
+#nav button{white-space:normal;line-height:1.25}#nav button svg{flex-shrink:0}.ctrlSide section{margin-bottom:16px}.flowTable{overflow-x:auto}.flowTable table{border-collapse:collapse;width:100%;font-size:14px}.flowTable th,.flowTable td{padding:7px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}.flowTable th:first-child{position:sticky;left:0;background:var(--panel);text-align:left}.flowTable tr:last-child{font-weight:bold;color:var(--accent)}#view summary .flex{display:flex}#view summary:has(.flex){list-style:none}#view summary .flex span:before{content:'＋ ';font-weight:400}#view details[open]>summary .flex span:before{content:'− '}.ctrlSide .grid{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}@media(max-width:1000px){#nav button{white-space:nowrap}}
 </style>
 <nav id="nav"></nav><main><header><div class="flex"><button id="openNav" aria-label="Все разделы" onclick="navigation()">☰</button><h1 id="heading"></h1></div><div class="tools" id="tools"></div></header><div class="muted" id="status"></div><div class="grid" id="view"></div></main><dialog id="dlg"></dialog>
 <script>
@@ -104,30 +105,84 @@ function chart(hist){
 let a=Object.values(hist).slice(-90),min=Math.min(...a),max=Math.max(...a),points=a.map((v,i)=>[500*i/(a.length-1),83-(v-min)/(max-min||1)*74].join(',')).join(' ')
 return a.length<2?'<p style="color:#b4ddd9">График появится после второго дня учёта</p>':'<svg viewBox="0 0 500 96" preserveAspectRatio="none"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#6defc4" stop-opacity=".42"/><stop offset="1" stop-color="#6defc4" stop-opacity="0"/></linearGradient></defs><polygon points="0,96 '+points+' 500,96" fill="url(#g)"/><polyline points="'+points+'" stroke="#83ffda" stroke-width="3" vector-effect="non-scaling-stroke" fill="none"/></svg>'}
 let R,plans,monthly,avg,inc,exp
+names.push('Финансовый контроль')
+paths.push('M3 19H21M5 15L10 9L14 12L21 4M16 4H21V9')
 let period='',group='Покупки',bankKey='',bankSearch=''
 const bankGroups=['Покупки','Доход','Семья','Ипотека','Инвестиции','Между счетами','Свои без пары','Проверить','Разовые']
+let ctrlPeriod='',ctrlKeys=[]
+const groupByKey=(a,key)=>{let b=new Map;for(let t of a){let k=key(t);if(!b.has(k))b.set(k,[]);b.get(k).push(t)}return [...b]}
+function bankCosts(t){return ['Покупки','Ипотека'].includes(t.g)||t.g==='Разовые'&&t.v<0}
+function ctrlRows(){
+return [...(D.bank||[]),...(D.extraFlows||[]),...D.t.flatMap((t,j)=>[6,7].includes(t.k)?[{d:t.d.slice(0,10),g:t.k===6?'Доход':'Покупки',k:t.note||types[t.k],v:((t.k===6?t.v:-t.v)-t.fee-t.tax)*t.fx,s:D.a[t.a].name,j}]:[])]
+}
+function tally(l){
+let own=-sum(l.filter(bankCosts),t=>t.v),family=-bankSum(l,'Семья'),cost=own+family,income=bankSum(l,'Доход'),net=income-cost,invest=-bankSum(l,'Инвестиции')
+return {own,family,cost,income,net,invest}
+}
+function linesOf(l){
+return l.map(t=>row(E(t.s),rub(t.v)+(Number.isInteger(t.id)&&t.g!=='Между счетами'?' '+btn('Изменить','adjustBank('+t.id+')','link'):Number.isInteger(t.j)?edit('t',t.j):''),date(t.d)+' · '+E(t.k)+(t.review?' · ⚑ '+E(t.review):''))).join('')||none
+}
+function changeLimit(i){
+let key=ctrlKeys[i],v=prompt('Лимит на месяц в ₽ · 0 снимает лимит',String(D.limits?.[key]||0))
+if(v===null)return
+let n=Number(v.replace(',','.').replace(/\s/g,''))
+if(!Number.isFinite(n)||n<0)return alert('Укажите сумму от нуля')
+D.limits={...D.limits,[key]:n};render()
+}
+function ctrlChecks(l){
+let purchases=l.filter(t=>t.g==='Покупки'&&t.v<0),same=groupByKey(purchases,t=>JSON.stringify([t.d,t.v,t.s])).filter(([,a])=>a.length>1)
+let subs=groupByKey(purchases.filter(t=>!t.classified&&t.s),t=>t.s.replace(/\d{4,}/g,'').trim()).filter(([,a])=>new Set(a.map(t=>t.d.slice(0,7))).size>=2&&a.some((t,i)=>a.some((u,j)=>j!==i&&Math.abs(u.v/t.v-1)<.1&&Math.abs(Math.abs(Date.parse(t.d)-Date.parse(u.d))/86400000-30)<=6)))
+let sorted=purchases.map(t=>-t.v).sort((a,b)=>a-b),threshold=Math.max(10000,4*(sorted[Math.floor(sorted.length/2)]||0)),large=purchases.filter(t=>-t.v>=threshold).sort((a,b)=>a.v-b.v)
+let block=(title,body,n)=>'<details><summary>'+title+' · '+n+'</summary>'+(body||none)+'</details>'
+return block('Возможные подписки',subs.map(([k,a])=>block(E(k)+' · '+rub(-sum(a,t=>t.v)),linesOf(a),a.length)).join(''),subs.length)+block('Совпадения за один день',same.map(([,a])=>linesOf(a)).join(''),same.length)+block('Покупки от '+rub(threshold),linesOf(large),large.length)+'<p>Ищем схожие суммы с интервалом 24–36 дней и совпадения суммы, даты и описания. Порог крупных покупок — четыре медианные суммы, минимум 10 000 ₽. Ничего не удаляем автоматически.</p>'
+}
+function calcPlan(){
+let val=k=>Math.max(0,+$(k).value||0),monthly=val('cpSave'),rate=val('cpRate'),cash=val('cpBase')-val('cpCost')+monthly-val('cpInvest'),extra=monthly*rate/100
+$('cpResult').innerHTML=row('Свободно за месяц',rub(cash),cash<0?'Дефицит после взноса':'После расходов и взноса')+row('Экономия за год',rub(monthly*12))+row('Дополнительный доход в месяц',rub(extra),D.goal?pct(extra/D.goal)+' платежа по ипотеке':'')+'<p>После накопления годовой экономии по заданной чистой ставке. Без реинвестирования. Сценарий не меняет операции.</p>'
+}
+function control(){
+let all=ctrlRows(),years=[...new Set(all.map(t=>t.d.slice(0,4)))].sort().reverse()
+if(!years.length)return card('Начало учёта','Добавьте доход или расход либо загрузите копию со счетами в настройках.','wide')
+if(!years.includes(ctrlPeriod.slice(0,4)))ctrlPeriod=years[0]
+let y=ctrlPeriod.slice(0,4),annual=all.filter(t=>t.d.startsWith(y)),l=annual.filter(t=>t.d.startsWith(ctrlPeriod)),m=tally(l),a=tally(annual),months=Array.from({length:12},(_,i)=>y+'-'+String(i+1).padStart(2,'0')),n=ctrlPeriod===y?12:1,rev=l.filter(t=>t.review)
+let vals=months.map(k=>tally(annual.filter(t=>t.d.startsWith(k)))),p=months.indexOf(ctrlPeriod),before=p<0?null:tally(all.filter(t=>t.d.startsWith(p?months[p-1]:(+y-1)+'-12')))
+let cats=groupByKey(l.filter(bankCosts),t=>t.k).map(([k,b])=>[k,b,-sum(b,t=>t.v)]).sort((a,b)=>b[2]-a[2])
+ctrlKeys=cats.map(c=>c[0])
+let choose=(label,items,v)=>'<select aria-label="'+label+'" onchange="ctrlPeriod=this.value;render()">'+items.map(([k,s])=>'<option value="'+k+'" '+(k===v?'selected':'')+'>'+s+'</option>').join('')+'</select>'
+let top='<div class="flex">'+choose('Год',years.map(z=>[z,z]),y)+choose('Месяц',[[y,'Весь год'],...months.map(k=>[k,monthName(k)])],ctrlPeriod)+'</div><p>Выписки '+E(D.bankPeriod||'не загружены')+' и ручные записи доходов и расходов · ₽. Пустые месяцы дают 0. Проверьте пересечения.</p>'
+let summary=card('Баланс периода',top+'<small>Остаток до инвестиций</small><h1 class="'+(m.net<0?'red':'green')+'">'+rub(m.net)+'</h1>'+row('Доходы',rub(m.income))+row('Свои расходы',rub(m.own),'С ипотекой и разовыми тратами')+row('Супруге',rub(m.family),'Переводы за вычетом поступлений')+row('Расходы вместе',rub(m.cost),before?'К прошлому месяцу '+rub(m.cost-before.cost):'В среднем '+rub(m.cost/n)+' в месяц')+row('Доля сбережений',m.income?pct(m.net/m.income):'—')+'<details><summary>Из чего сложились доходы</summary>'+groupByKey(l.filter(t=>t.g==='Доход'),t=>t.k).map(([k,b])=>row(E(k),rub(sum(b,t=>t.v)))).join('')+'</details>')
+let investments=card('Инвестиции и резерв',row('Пополнения',rub(-bankSum(l,'Инвестиции',-1)))+row('Выводы',rub(bankSum(l,'Инвестиции',1)))+row('Чистые вложения',rub(m.invest),m.income?pct(m.invest/m.income)+' дохода':'')+row('Разовые поступления отдельно',rub(bankSum(l,'Разовые',1)))+'<details><summary>Сверить потоки</summary>'+linesOf(l.filter(t=>t.g==='Инвестиции'||t.g==='Разовые'&&t.v>0))+'</details>'+row('Текущая подушка',rub(R.reserve),a.cost>0?num(R.reserve*12/a.cost,2)+' мес. по расходам за '+y:'')+row('На 6 месяцев',rub(a.cost/2))+'<p>Остаток до инвестиций не равен изменению баланса. Собственные переводы исключены. Расходы супруги пока оцениваются по переводам.</p>')
+let table=card('По месяцам · '+y,'<div class="flowTable"><table><thead><tr><th>Месяц</th><th>Доход</th><th>Свои</th><th>Супруге</th><th>Всего</th><th>Остаток</th><th>Вложения</th></tr></thead><tbody>'+[...vals,a].map((r,i)=>'<tr><th>'+(i<12?btn(monthName(months[i]),"ctrlPeriod='"+months[i]+"';go(12)",'link'):'Год')+'</th>'+Object.values([r.income,r.own,r.family,r.cost,r.net,r.invest]).map(z=>'<td class="'+(z<0?'red':'')+'">'+num(z,0)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div><small>Нажмите на месяц для детализации. Вложения показаны за вычетом выводов.</small>','wide')
+let rank=card('Рейтинг личных расходов',cats.map(([k,b,v],i)=>{
+let limit=Number(D.limits?.[k]||0)*n,old=before?-sum(all.filter(t=>bankCosts(t)&&t.k===k&&t.d.startsWith(p?months[p-1]:(+y-1)+'-12')),t=>t.v):0
+return '<details><summary><div class="flex"><span>'+E(k)+'</span><b>'+rub(v)+'</b></div>'+bar(Math.max(0,v),m.own)+'<small>'+(m.own?pct(v/m.own):'—')+(before?' · изменение '+rub(v-old):'')+(limit?' · лимит '+rub(limit)+(v>limit?' · превышен на '+rub(v-limit):''):'')+'</small></summary>'+btn('Лимит на месяц','changeLimit('+i+')')+row('Списано',rub(-sum(b,t=>Math.min(0,t.v))))+row('Возвраты и взносы',rub(sum(b,t=>Math.max(0,t.v))))+linesOf(b)+'</details>'}).join('')||none)
+let checks=card('Проверка за '+y,ctrlChecks(annual)+'<details><summary>⚑ Уточнить за период · '+rev.length+'</summary><p>Эти операции включены по предварительному назначению. Откройте запись для подтверждения.</p>'+linesOf(rev)+'</details>')
+let plan=card('План на '+(+y+1),'<div class="grid" oninput="calcPlan()">'+number('cpBase','Доход в месяц без подарков, ₽',Math.round((a.income-sum(annual.filter(t=>t.g==='Доход'&&/подар/i.test(t.k)),t=>t.v))/12))+number('cpCost','Бюджет на месяц, ₽',Math.round(a.cost/12))+number('cpInvest','Взнос в месяц, ₽',100000)+number('cpSave','Сокращение расходов в месяц, ₽',0)+number('cpRate','Сценарная ставка после налога, %',0)+'</div><div id="cpResult"></div>')
+return summary+investments+table+rank+'<div class="ctrlSide">'+checks+plan+'</div>'
+}
+
 function bankSum(a,g,sign=0){return sum(a.filter(t=>t.g===g&&(!sign||sign*t.v>0)),t=>t.v)}
 function budget(){
-let all=D.bank||[],a=all.filter(t=>t.d.startsWith(period)),b=(g,s)=>bankSum(a,g,s),fam='Семья',spend=-b('Покупки')-b('Ипотека')
+let all=D.bank||[],a=all.filter(t=>t.d.startsWith(period)),b=(g,s)=>bankSum(a,g,s),fam='Семья',spend=-b('Покупки')-b('Ипотека')-b('Разовые',-1)
 let months=[...new Set(all.map(t=>t.d.slice(0,7)))].sort()
 let choice='<select aria-label="Период" onchange="period=this.value;bankKey=bankSearch=\'\';render()"><option value="">Весь период</option>'+months.map(m=>'<option value="'+E(m)+'" '+(period===m?'selected':'')+'>'+monthName(m)+' '+E(m.slice(0,4))+'</option>').join('')+'</select>'
-return card('Банковские выписки · '+E(D.bankPeriod),'<div class="flex">'+choice+btn('Выгрузить CSV','bankCSV()')+'</div><p>Здесь только выписки. Остатки уже есть в кошельке. Изменение категории не меняет баланс.</p>','wide')+
-card('Личный бюджет',row('Поступления с понятным источником',rub(b('Доход')))+row('Покупки за вычетом возвратов',rub(-b('Покупки')),'Возвраты '+rub(b('Покупки',1)))+row('Платежи по ипотеке',rub(-b('Ипотека')))+row('Расходы по выпискам',rub(spend),'Без инвестиций, переводов и спорных операций'))+
-card('Разовые операции',row('Поступило',rub(b('Разовые',1)))+row('Потрачено',rub(-b('Разовые',-1)))+row('Разница',rub(b('Разовые')),'Отдельно от обычного бюджета')+btn('Показать операции',"bankGroup(8)",'link'))+
+return card('Банковские выписки · '+E(D.bankPeriod),btn('Финансовый контроль →','go(12)','primary')+'<div class="flex">'+choice+btn('Выгрузить CSV','bankCSV()')+'</div><p>Здесь только выписки. Остатки уже есть в кошельке. Изменение категории не меняет баланс.</p>','wide')+
+card('Личный бюджет',row('Поступления с понятным источником',rub(b('Доход')))+row('Покупки за вычетом возвратов',rub(-b('Покупки')),'Возвраты '+rub(b('Покупки',1)))+row('Платежи по ипотеке',rub(-b('Ипотека')))+row('Расходы по выпискам',rub(spend),'Включая разовые траты, без семьи и инвестиций'))+
+card('Разовые операции',row('Поступило',rub(b('Разовые',1)))+row('Потрачено',rub(-b('Разовые',-1)))+row('Разница',rub(b('Разовые')),'Списания включены в расходы. Зачисления показаны отдельно')+btn('Показать операции',"bankGroup(8)",'link'))+
 card('Семейные переводы',row('Супруге',rub(-b(fam,-1)))+row('От супруги',rub(b(fam,1)))+row('Разница',rub(-b(fam)),'Часть могла остаться у супруги. Её покупки здесь не учтены.')+btn('Показать переводы',"bankGroup(2)",'link'))+
 card('Категории · '+a.length+' записей','<div class="tools">'+bankGroups.map((g,i)=>btn(E(g),'bankGroup('+i+')',g===group?'primary':'')).join('')+'</div><div id="bankLines"></div>','wide')+
-card('По месяцам',months.map(m=>{let l=all.filter(t=>t.d.startsWith(m)),s=g=>bankSum(l,g);return row(btn(monthName(m)+' '+E(m.slice(0,4)),"period='"+m+"';bankKey=bankSearch='';render();scrollTo(0,0)",'link'),rub(-s('Покупки')-s('Ипотека')),'Доходы '+rub(s('Доход'))+' · супруге минус поступления '+rub(-s('Семья')))}).join('')+'<p>Справа покупки с учётом возвратов и ипотека.</p>')+
+card('По месяцам',months.map(m=>{let l=all.filter(t=>t.d.startsWith(m)),s=g=>bankSum(l,g);return row(btn(monthName(m)+' '+E(m.slice(0,4)),"period='"+m+"';bankKey=bankSearch='';render();scrollTo(0,0)",'link'),rub(-s('Покупки')-s('Ипотека')-bankSum(l,'Разовые',-1)),'Доходы '+rub(s('Доход'))+' · супруге минус поступления '+rub(-s('Семья')))}).join('')+'<p>Справа покупки с учётом возвратов, ипотека и разовые расходы.</p>')+
 card('Сверка',row('Внутренние переводы',rub(-b('Между счетами',-1)),'Совпали сумма, дата и описание. Обе стороны исключены.')+row('Проверить списания',rub(-b('Проверить',-1)))+row('Проверить зачисления',rub(b('Проверить',1)))+D.bankNotes.map(n=>'<p>'+E(n)+'</p>').join(''))}
 function bankGroup(i){group=bankGroups[i];bankKey=bankSearch='';render();$('bankLines').parentElement.scrollIntoView({block:'start'})}
 function drawBank(){
 let l=D.bank.filter(t=>t.g===group&&t.d.startsWith(period)),keys=[...new Set(l.map(t=>t.k))],a=l.filter(t=>(!bankKey||t.k===bankKey)&&(!bankSearch||[t.s,t.k,t.d,t.v,t.id].join(' ').toLowerCase().includes(bankSearch.toLowerCase())))
 let sel='<select aria-label="Категория" onchange="bankKey=this.value;drawBank()"><option value="">Все категории</option>'+keys.map(k=>'<option '+(k===bankKey?'selected':'')+'>'+E(k)+'</option>').join('')+'</select>'
-$('bankLines').innerHTML='<p>'+E(group)+' · '+a.length+' записей</p><div class="flex">'+sel+'<input id="bankQuery" placeholder="Поиск по выписке" value="'+E(bankSearch)+'" onchange="bankSearch=this.value;drawBank()"></div>'+row('Списано',rub(-sum(a,t=>Math.min(t.v,0))))+row('Зачислено',rub(sum(a,t=>Math.max(0,t.v))))+keys.filter(k=>!bankKey||k===bankKey).map(k=>{let z=a.filter(t=>t.k===k);return !z.length?'':'<details '+(bankKey||bankSearch?'open':'')+'><summary style="cursor:pointer;padding:15px 0;border-top:1px solid var(--line)">'+E(k)+' · '+z.length+' <b style="float:right">'+rub(sum(z,t=>t.v))+'</b></summary>'+z.map(t=>row(E(t.s),rub(t.v)+(t.g==='Между счетами'?'':' '+btn('Изменить','adjustBank('+t.id+')','link')),'№ '+t.id+' · '+date(t.d)+' '+E(t.time)+' · '+E(D.bankAccounts[t.i]))).join('')+'</details>'}).join('');wireRows()
+$('bankLines').innerHTML='<p>'+E(group)+' · '+a.length+' записей</p><div class="flex">'+sel+'<input id="bankQuery" placeholder="Поиск по выписке" value="'+E(bankSearch)+'" onchange="bankSearch=this.value;drawBank()"></div>'+row('Списано',rub(-sum(a,t=>Math.min(t.v,0))))+row('Зачислено',rub(sum(a,t=>Math.max(0,t.v))))+keys.filter(k=>!bankKey||k===bankKey).map(k=>{let z=a.filter(t=>t.k===k);return !z.length?'':'<details '+(bankKey||bankSearch?'open':'')+'><summary style="cursor:pointer;padding:15px 0;border-top:1px solid var(--line)">'+E(k)+' · '+z.length+' <b style="float:right">'+rub(sum(z,t=>t.v))+'</b></summary>'+z.map(t=>row(E(t.s),rub(t.v)+(t.g==='Между счетами'?'':' '+btn('Изменить','adjustBank('+t.id+')','link')),'№ '+t.id+' · '+date(t.d)+' '+E(t.time)+' · '+E(D.bankAccounts[t.i])+(t.review?' · ⚑ '+E(t.review):''))).join('')+'</details>'}).join('');wireRows()
 }
 function adjustBank(id){
 let t=D.bank.find(z=>z.id===id),groups=bankGroups.filter(g=>g!=='Между счетами')
-$('dlg').innerHTML='<form id="bankEdit"><h2>'+E(t.s)+'</h2><p>'+date(t.d)+' · '+rub(t.v)+'</p>'+select('g','Учёт',groups,t.g)+str('k','Категория',t.k)+'<p>Возвраты покупок учитывайте в группе покупок.</p><div class="flex">'+btn('Отмена',"$('dlg').close()")+'<button class="primary">Сохранить</button></div></form>'
-$('bankEdit').onsubmit=e=>{e.preventDefault();let f=new FormData(e.target);t.g=f.get('g');t.k=f.get('k').trim()||t.g;group=t.g;bankKey=bankSearch='';$('dlg').close();render()};$('dlg').showModal()}
+$('dlg').innerHTML='<form id="bankEdit"><h2>'+E(t.s)+'</h2><p>'+date(t.d)+' · '+rub(t.v)+'</p>'+select('g','Учёт',groups,t.g)+str('k','Категория',t.k)+(t.review?'<p>⚑ '+E(t.review)+'</p><label><input style="display:inline;width:auto;vertical-align:middle" type="checkbox" name="verified"> Подтвердить назначение</label>':'')+'<p>Возвраты покупок учитывайте в группе покупок.</p><div class="flex">'+btn('Отмена',"$('dlg').close()")+'<button class="primary">Сохранить</button></div></form>'
+$('bankEdit').onsubmit=e=>{e.preventDefault();let f=new FormData(e.target);if(f.has('verified'))delete t.review;t.g=f.get('g');t.k=f.get('k').trim()||t.g;group=t.g;bankKey=bankSearch='';$('dlg').close();render()};$('dlg').showModal()}
 function bankCSV(){
 let q=x=>'"'+String(x).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"'
 download('Budget.csv','\ufeff№;Дата;Время;Счёт;Группа;Категория;Описание;Рубли\n'+D.bank.filter(t=>t.d.startsWith(period)).map(t=>[t.id,t.d,t.time,D.bankAccounts[t.i],t.g,t.k,t.s].map(q).join(';')+';'+t.v.toFixed(2).replace('.',',')).join('\n'))}
@@ -148,13 +203,13 @@ let end=new Date(day()+'T12:00');end.setFullYear(end.getFullYear()+1)
 avg=sum(plans.filter(p=>p.k<4&&p.d>=day()&&Date.parse(p.d+'T12:00')<+end),p=>p.net)/12
 let mm=k=>sum(D.t.filter(t=>t.k===k&&t.d.startsWith(day().slice(0,7))),t=>t.v*t.fx)
 inc=mm(6);exp=mm(7)
-if(D.bank){let l=D.bank.filter(t=>t.d.startsWith(day().slice(0,7)));inc+=bankSum(l,'Доход');exp-=bankSum(l,'Покупки')+bankSum(l,'Ипотека')}
+if(D.bank){let l=D.bank.filter(t=>t.d.startsWith(day().slice(0,7)));inc+=bankSum(l,'Доход');exp-=bankSum(l,'Покупки')+bankSum(l,'Ипотека')+bankSum(l,'Разовые',-1)}
 document.body.className=D.theme==='Тёмная'?'dark':''
 $('nav').innerHTML='<strong><svg width="30" height="30" viewBox="0 0 30 30"><path d="M24 7A12 12 0 1 0 24 23M10 19L16 13L20 16L28 6" fill="none" stroke="#77e8c3" stroke-width="3.5"/></svg>Capital</strong>'+names.map((n,i)=>i===11&&!D.bank?'':i===9&&D.estate!=='Да'?'':btn('<svg width="20" height="20" viewBox="0 0 24 24"><path d="'+paths[i]+'" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'+n,'go('+i+')',page===i?'active':'')).join('')
 $('heading').textContent=names[page]
 $('tools').innerHTML=(D.demo?btn('Демо · начать учёт','start()','tag'):'')+'<select aria-label="Валюта" onchange="D.cur=this.value;render()">'+curr.map(c=>'<option '+(D.cur===c?'selected':'')+(D.fx[c]?'':' disabled')+'>'+c+'</option>').join('')+'</select>'+btn(busy?'Обновление…':'↻ Обновить','refresh()')+plus(D.a.length?'t':'a',D.a.length?'Операция':'Счёт')
 $('status').innerHTML='<details><summary>'+E((navigator.onLine?'':'Офлайн · ')+(D.demo?'Демо · ':busy?'Обновление… · ':'')+curr.slice(1).map(c=>c+' '+(D.fx[c]?num(D.fx[c]):'—')).join(' · ')+' ₽ · '+(D.fxdate||'нет курса'))+' · График '+plans.filter(p=>p.d>=day()).length+' событий'+(msg.includes('сохранённые')?' · Часть цен из памяти':'')+'</summary><div>'+E(msg||'Используются сохранённые значения.')+'<br>График хранится на устройстве. Курсы меняют рублёвую оценку валютных выплат. '+D.s.map(z=>E(z.id)+' — '+E(z.stamp||'вручную')).join(' · ')+'</div></details>'
-$('view').innerHTML=[home,portfolio,wallet,ledger,calendar,analytics,goals,forecast,taxes,estate,settings,budget][page]();if(page===11)drawBank()
+$('view').innerHTML=[home,portfolio,wallet,ledger,calendar,analytics,goals,forecast,taxes,estate,settings,budget,control][page]();if(page===11)drawBank();if(page===12&&$('cpResult')){document.querySelectorAll('.ctrlSide input[name]').forEach(e=>e.id=e.name);calcPlan()}
 if(D.t.some(t=>t.opening)){
 $('status').querySelector('details').innerHTML+='<br><b>Начальные позиции без истории — </b>'+E([...new Set(D.t.filter(t=>t.opening).map(t=>D.a[t.a].name))].join(', '))+'. По ним доходность с даты снимка.'
 if(page===1||page===3||page===5)$('view').insertAdjacentHTML('beforeend',card('Исходные позиции',D.t.filter(t=>t.opening).map(t=>row(E(D.a[t.a].name)+' · '+E(D.s[t.s].name),num(t.q)+' шт.',E(t.note))).join(''),'wide'))
@@ -245,7 +300,7 @@ let i=val('instrument'),p=R.pos[i],d=+new Date($('simdt').value+'T12:00'),n=val(
 if(!(d>Date.now()&&n>=0&&n<=1000&&Number.isInteger(n)&&val('simfx')>0&&c>=0&&val('simprice')>=0&&p.q>0)){$('out').textContent='Проверьте позицию, дату и параметры';return}
 for(let j=1;j<=n;j++)f.push([Date.now()+(d-Date.now())*j/n,c*p.q])
 $('out').innerHTML=row('Прибыль с начала учёта',money(p.net+sale+n*c*p.q))+row('Годовая XIRR',pct(irr([...f,[d,sale]])))+row('Штук для первой месячной цели',n*c*D.goal?num(Math.ceil(D.goal*12*((d-Date.now())/31536000000)/(n*c))):'—')+'<p>Выплаты равномерно до продажи, налог на них '+num(D.rate)+'%. Налог и комиссию на продажу внесите в затраты вручную.</p>'}
-function settings(){return card('Параметры · Capital 9',btn('Цели, тема и модули',"openEditor('cfg')")+row('Курсы валют',btn('Ввести',"openEditor('fx')"))+row('Онлайн',E(D.auto))+'<p>Курсы ЦБ через <a href="https://www.cbr-xml-daily.ru/">CBR-XML-Daily</a>. Котировки MOEX могут задерживаться. Передаются только тикеры, без сумм и операций. Данные счетов хранятся в браузере без шифрования. Другие страницы того же домена могут иметь доступ к хранилищу.</p>')+card('Данные',btn('Сохранить копию JSON','backup()','primary')+'<p>Перед очисткой браузера или сменой устройства сохраните копию в «Файлы». Не размещайте её на GitHub.</p><label>Восстановить копию JSON<input type=file accept=".json" onchange="restore(this)"></label><p>Импорт операций CSV · UTF-8, разделитель ;</p>'+btn('Пример CSV','example()')+'<label>Добавить операции<input type=file accept=".csv" onchange="csv(this)"></label>')+card('С чего начать','<p>1. Выйдите из демо. Задайте расходы и цели.<br>2. Добавьте карты, наличные и брокерские счета с начальными остатками.<br>3. Создайте бумаги по SECID Мосбиржи. Внесите покупки и фактические выплаты вручную или через CSV.<br>4. Проверьте будущие события. Для валютной операции укажите исторический курс за единицу. Без исходной истории фактическая доходность будет неполной.</p>','wide')}
+function settings(){return card('Параметры · Capital 10',btn('Цели, тема и модули',"openEditor('cfg')")+row('Курсы валют',btn('Ввести',"openEditor('fx')"))+row('Онлайн',E(D.auto))+'<p>Курсы ЦБ через <a href="https://www.cbr-xml-daily.ru/">CBR-XML-Daily</a>. Котировки MOEX могут задерживаться. Передаются только тикеры, без сумм и операций. Данные счетов хранятся в браузере без шифрования. Другие страницы того же домена могут иметь доступ к хранилищу.</p>')+card('Данные',btn('Сохранить копию JSON','backup()','primary')+'<p>Перед очисткой браузера или сменой устройства сохраните копию в «Файлы». Не размещайте её на GitHub.</p><label>Обновить категории выписки<input type=file accept=".json" onchange="restore(this,true)"></label><p>Для той же выписки. Сохраняет операции, счета и настройки. Меняет только неразобранные строки.</p><label>Восстановить копию JSON<input type=file accept=".json" onchange="restore(this)"></label><p>Импорт операций CSV · UTF-8, разделитель ;</p>'+btn('Пример CSV','example()')+'<label>Добавить операции<input type=file accept=".csv" onchange="csv(this)"></label>')+card('С чего начать','<p>1. Выйдите из демо. Задайте расходы и цели.<br>2. Добавьте карты, наличные и брокерские счета с начальными остатками.<br>3. Создайте бумаги по SECID Мосбиржи. Внесите покупки и фактические выплаты вручную или через CSV.<br>4. Проверьте будущие события. Для валютной операции укажите исторический курс за единицу. Без исходной истории фактическая доходность будет неполной.</p>','wide')}
 function start(){if(!D.demo||!confirm('Все записи демо, включая изменения, будут удалены. Начать личный учёт?'))return;D=blank();go(0);openEditor('cfg');refresh()}
 const str=(id,l,v='',type='text',extra='')=>'<label>'+l+'<input required name="'+id+'" type="'+type+'" value="'+E(v)+'" '+extra+'></label>',number=(id,l,v=0,min=0)=>str(id,l,v,'number','step="any" min="'+min+'"'),select=(id,l,list,v,index=false)=>'<label>'+l+'<select name="'+id+'">'+(index?opts(list,v):list.map(x=>'<option '+(x===v?'selected':'')+'>'+E(x)+'</option>').join(''))+'</select></label>'
 let accept
@@ -292,11 +347,23 @@ function credit(i){if(!plans.find(p=>p.i===i)?.q)return alert('Укажите к
 
 function download(name,data){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:name.endsWith('csv')?'text/csv':'application/json'}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
 function backup(){download('Capital-'+day()+'.json',JSON.stringify(D,null,2))}
-async function restore(input){try{
+async function restore(input,merge=false){try{
 let db=JSON.parse(await input.files[0].text())
 if(db.p.some(p=>p.unit&&(!curr.includes(p.unit)||!db.fx[p.unit]))||![db.rate,db.goal,db.goal2,db.months,db.budget,db.target].every(Number.isFinite)||db.t.some(t=>!/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?$/.test(t.d))||db.p.some(p=>!/^\d{4}-\d\d-\d\d$/.test(p.d)||![2,3,4,5].includes(p.k))||![1,2,3,4,5,6].includes(db.version)||db.bank&&(!Array.isArray(db.bank)||!Array.isArray(db.bankAccounts)||!Array.isArray(db.bankNotes)||db.bank.some(t=>!Number.isInteger(t.id)||!Number.isFinite(t.v)||!/^\d{4}-\d\d-\d\d$/.test(t.d)||typeof t.k!=='string'||!bankGroups.includes(t.g)))||db.past&&(!Array.isArray(db.past)||db.past.some(z=>typeof z.d!=='string'||!Number.isFinite(z.amount)))||db.loanPlan&&(!Array.isArray(db.loanPlan)||db.loanPlan.some(r=>!Array.isArray(r)||r.length!==5||typeof r[0]!=='string'||!r.slice(1).every(Number.isFinite)))||db.brokerSummary&&(typeof db.brokerSummary.start!=='string'||typeof db.brokerSummary.end!=='string'||!Array.isArray(db.brokerSummary.rows)||db.brokerSummary.rows.some(r=>!Array.isArray(r)))||!curr.includes(db.cur)||db.fx.RUB!==1||!db.fx[db.cur]||![db.a,db.t,db.s,db.p,db.tax,db.assets].every(Array.isArray)||!db.hist||db.p.some(p=>!db.s[p.s]||!Number.isInteger(p.s)||typeof p.d!=='string')||[...db.s,...db.a].some(x=>!curr.includes(x.cur)||!db.fx[x.cur])||!Number.isFinite(calc(db).total))throw Error()
+if(db.extraFlows&&(!Array.isArray(db.extraFlows)||db.extraFlows.some(t=>t.g!=='Инвестиции'||!/^\d{4}-\d\d-\d\d$/.test(t.d)||!Number.isFinite(t.v)||typeof t.id!=='undefined'||typeof t.j!=='undefined')))throw Error()
+if(merge){
+if(!D.bank||D.demo)return alert('В текущем учёте нет выписки. Для первого запуска используйте восстановление копии JSON.')
+if(!db.auditRev||!db.bank)return alert('Нужен файл с разметкой выписки')
+let src=new Map(db.bank.map(t=>[t.id,t]))
+if(src.size!==D.bank.length||D.bank.some(t=>{let z=src.get(t.id);return !z||['d','v','s','i','time'].some(k=>t[k]!==z[k])}))return alert('Выписки различаются. Изменения не внесены.')
+let n=0,bank=D.bank.map(t=>{let z=src.get(t.id);if(t.g!=='Проверить'||!z.classified||t.classified)return t;n++;return {...t,g:z.g,k:z.k,review:z.review,classified:true}})
+if(!n)return alert('Нет новых категорий для обновления')
+if(!confirm('Обновить категории для '+n+' операций и добавить сверку по брокеру? Остальные записи останутся без изменений.'))return
+let reserveLinks=db.a.flatMap(a=>{let local=D.a.find(x=>x.name===a.name&&x.cur===a.cur);return local&&!local.reserveId&&a.reserveId&&D.s.some(z=>z.id===a.reserveId)?[[local,a.reserveId]]:[]})
+if(reserveLinks.length&&confirm('Включить в подушку дополнительные позиции? '+reserveLinks.map(([a,id])=>a.name+' · '+id).join(', ')+'. Отмена сохранит текущий состав резерва.'))for(let [a,id] of reserveLinks)a.reserveId=id
+D.bank=bank;D.extraFlows=D.extraFlows||db.extraFlows;D.auditRev=db.auditRev;ctrlPeriod='';go(12);return}
 if(confirm('Заменить текущие записи данными из копии?')){D=db;go(0)}
-}catch{alert('Проверьте файл копии Capital')}}
+}catch{alert('Проверьте файл копии Capital')}finally{input.value=''}}
 const head='Дата;Операция;Счёт;SECID;Количество;Цена;НКД;Комиссия;Налог;Курс;Категория;Куда'
 function example(){download('Capital.csv','\ufeff'+head+'\n2026-02-02T14:30;Покупка;Брокер А;SBER;10;300;0;2;0;1;Акции;')}
 async function csv(input){try{let [h,...lines]=(await input.files[0].text()).trim().split(/\r?\n/);if(h!==head)throw Error('Скачайте пример для правильного формата')
@@ -331,6 +398,7 @@ msg=db===D?'Проверка '+now().slice(11)+' · курсы '+(fxOK?'обно
 let opened=[...document.querySelectorAll('details')].map(e=>e.open),fields=[...document.querySelectorAll('#view input,#view select')].map(e=>[e.id,e.value])
 render()
 document.querySelectorAll('details').forEach((e,i)=>{if(i<opened.length)e.open=opened[i]})
+if(page===12&&$('cpResult')){for(let [id,v] of fields)if(id.startsWith('cp')&&$(id))$(id).value=v;calcPlan()}
 if(page===3){$('findOp').value=fields.find(a=>a[0]==='findOp')?.[1]||'';searchOps($('findOp').value)}
 if(page===7){for(let [id,v] of fields)if($(id))$(id).value=v;simulate()}}
 render()
